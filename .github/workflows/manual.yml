@@ -4,22 +4,35 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened]
     paths:
-      - "README.md"
+      - "php_include/src/Resources/*_mail.yml"
+      - "php_include/front/view/src/Bundle/InquireBundle/Resources/views/Bukken/mail/**/*.html.twig"
+      - "php_include/front/view/src/Search/CrossInquireBundle/Resources/views/Mail/**/*.html.twig"
+      - "php_include/front/view/src/Search/VisitReserveBundle/Resources/views/Mail/**/*.html.twig"
 
-permissions:
-  pull-requests: write
-  issues: write
+concurrency:
+  group: notify-mail-preview-viewer-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 jobs:
   check-mail-changes:
     runs-on: ubuntu-latest
+    permissions:
+      contents: none
+      issues: write
+      pull-requests: write
     steps:
       - name: Check Mail Template Changes and Comment
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b
         with:
           script: |
             const marker = '<!-- id: mail-preview-viewer-alert -->';
             const { owner, repo, number: issue_number } = context.issue;
+
+            const targetPattern =
+              /^(php_include\/src\/Resources\/[^/]+_mail\.yml|php_include\/front\/view\/src\/Bundle\/InquireBundle\/Resources\/views\/Bukken\/mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/CrossInquireBundle\/Resources\/views\/Mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/VisitReserveBundle\/Resources\/views\/Mail\/.*\.html\.twig)$/;
+
+            const ignoredPattern =
+              /^(tools\/mail_preview_viewer\/|php_include\/src\/Search\/PcBundle\/Resources\/data\/mail_preview_viewer\/)/;
 
             const files = await github.paginate(github.rest.pulls.listFiles, {
               owner,
@@ -28,19 +41,30 @@ jobs:
               per_page: 100
             });
 
-            const targetPattern =
-              /^(README\.md|src\/App\/FrontBundle\/Resources\/config\/mail\/mail\.yml|src\/App\/FrontBundle\/Resources\/views\/.*\/mail\/.*\.html\.twig)$/;
+            // 新旧どちらかのパスが監視対象で、かつ除外対象でないファイルを抽出
+            const matchesTarget = path =>
+              typeof path === 'string' &&
+              targetPattern.test(path) &&
+              !ignoredPattern.test(path);
 
             const matchedFiles = files.filter(file =>
-              targetPattern.test(file.filename) ||
-              (file.previous_filename && targetPattern.test(file.previous_filename))
+              matchesTarget(file.filename) ||
+              matchesTarget(file.previous_filename)
             );
 
-            // 対象ファイルがなくなった場合は通知コメントを更新しない
             if (matchedFiles.length === 0) {
-              console.log('対象ファイルの変更はありません。');
+              console.log('監視対象となる変更ファイルはありませんでした。');
               return;
             }
+
+            const escapeMarkdownCodeSpan = value =>
+              typeof value === 'string'
+                ? value
+                    .replace(/[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g, character =>
+                      `\\u${character.codePointAt(0).toString(16).padStart(4, '0')}`
+                    )
+                    .replace(/`/g, '\\u0060')
+                : '';
 
             const statusMap = {
               added: 'A (新規)',
@@ -52,25 +76,31 @@ jobs:
             const fileRows = matchedFiles.map(file => {
               const status = statusMap[file.status] || file.status;
               const path = file.status === 'renamed'
-                ? `${file.previous_filename} → ${file.filename}`
-                : file.filename;
+                ? `${escapeMarkdownCodeSpan(file.previous_filename)} → ${escapeMarkdownCodeSpan(file.filename)}`
+                : escapeMarkdownCodeSpan(file.filename);
 
               return `- **[${status}]** \`${path}\``;
             }).join('\n');
 
-            const body = `${marker}
-
-            ### ⚠️ \`mail_preview_viewer\` 更新確認のお願い (homes-pc)
-
-            \`oem-inquiry-sendmail\` のメール定義またはテンプレートに変更が検知されました。
-            homes-pc 内の \`mail_preview_viewer\` に同梱されている 静的プレビューの更新要否をご確認ください。
-
-            #### 対象ファイル差分
-            ${fileRows}
-
-            #### 次のステップ
-            - 必要に応じて、homes-pc 側で \`render.php\` による静的スナップショットの再生成・更新 PR の作成を行ってください。
-            - 本PRのマージは妨げられません。`;
+            const body = [
+              marker,
+              '### ⚠️ `mail_preview_viewer` 更新確認のお願い',
+              '',
+              'メール定義またはテンプレートに対象の変更が検知されました。',
+              '本変更により、homes-pcに同梱されている `mail_preview_viewer` の静的プレビューと正本に乖離が生じる可能性があります。',
+              '',
+              '#### 対象ファイル差分',
+              fileRows,
+              '',
+              '#### 対応のお願い',
+              '1. プレビュー表示への影響有無をご確認ください。',
+              '2. 表示内容の更新が必要な場合は、以下の手順に従ってビューアー生成物を再生成し、反映してください。',
+              '   - 再生成手順: `tools/mail_preview_viewer/README.md`',
+              '   - 生成コマンド例: `php tools/mail_preview_viewer/render.php`',
+              '',
+              '> ※ 本通知は非ブロッキングです。マージをブロックするものではありません。',
+              '> ※ PR更新時は、このコメントが最新の差分に更新されます。'
+            ].join('\n');
 
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner,
