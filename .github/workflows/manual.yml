@@ -4,6 +4,7 @@ on:
   pull_request_target:
     types: [opened, synchronize, reopened]
     paths:
+      - "README.md"
       - "php_include/src/Resources/*_mail.yml"
       - "php_include/front/view/src/Bundle/InquireBundle/Resources/views/Bukken/mail/**/*.html.twig"
       - "php_include/front/view/src/Search/CrossInquireBundle/Resources/views/Mail/**/*.html.twig"
@@ -29,7 +30,7 @@ jobs:
             const { owner, repo, number: issue_number } = context.issue;
 
             const targetPattern =
-              /^(php_include\/src\/Resources\/[^/]+_mail\.yml|php_include\/front\/view\/src\/Bundle\/InquireBundle\/Resources\/views\/Bukken\/mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/CrossInquireBundle\/Resources\/views\/Mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/VisitReserveBundle\/Resources\/views\/Mail\/.*\.html\.twig)$/;
+              /^(README.md|php_include\/src\/Resources\/[^/]+_mail\.yml|php_include\/front\/view\/src\/Bundle\/InquireBundle\/Resources\/views\/Bukken\/mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/CrossInquireBundle\/Resources\/views\/Mail\/.*\.html\.twig|php_include\/front\/view\/src\/Search\/VisitReserveBundle\/Resources\/views\/Mail\/.*\.html\.twig)$/;
 
             const ignoredPattern =
               /^(tools\/mail_preview_viewer\/|php_include\/src\/Search\/PcBundle\/Resources\/data\/mail_preview_viewer\/)/;
